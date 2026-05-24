@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AUTOZUK — Rust + WASM</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap');
+:root{--bg:#0a0a0f;--panel:#12121a;--border:#1e1e2e;--accent:#ff6b2b;--accent-dim:#ff6b2b44;--text:#e0e0e8;--text-dim:#7a7a8a;--mager:#4F86E8;--ranger:#43A85B;--meleer:#3E434B;--blob:#D9C24A;--bat:#B3FAB6;--nibbler:#aaa;--player:#bb88ff}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{background:var(--bg);color:var(--text);font-family:'JetBrains Mono',monospace;height:100vh;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100vh}
+.header{padding:8px 20px;text-align:center;border-bottom:1px solid var(--border);background:var(--panel);flex-shrink:0;display:flex;align-items:center;justify-content:space-between}
+.header h1{font-weight:800;font-size:18px;color:var(--accent);letter-spacing:4px}
+.header .badge{font-size:9px;color:var(--text-dim);background:var(--bg);padding:2px 8px;border-radius:4px}
+.layout{display:flex;flex:1;min-height:0}
+/* LEFT: controls */
+.controls{width:280px;min-width:280px;background:var(--panel);border-right:1px solid var(--border);padding:10px;display:flex;flex-direction:column;gap:6px;overflow-y:auto}
+.cg{display:flex;flex-direction:column;gap:2px}
+.cg label{font-size:9px;font-weight:600;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px}
+input,select{background:var(--bg);border:1px solid var(--border);color:var(--text);padding:6px 8px;border-radius:5px;font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:600;outline:none;width:100%}
+input:focus,select:focus{border-color:var(--accent)}
+.btn{padding:7px 10px;border:none;border-radius:5px;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;cursor:pointer;letter-spacing:1px;transition:all .15s}
+.btn-p{background:var(--accent);color:#fff}.btn-p:hover{background:#ff7f44}.btn-p:disabled{opacity:.5;cursor:not-allowed}
+.btn-s{background:var(--border);color:var(--text)}.btn-s:hover{background:#2a2a3a}
+.pillar-toggles{display:flex;gap:4px}
+.pillar-btn{flex:1;padding:4px;border:2px solid var(--border);background:var(--bg);color:var(--text-dim);border-radius:5px;font-size:9px;font-weight:600;cursor:pointer;text-align:center}
+.pillar-btn.active{border-color:#000;background:#1a1a28;color:var(--text)}
+.section{margin-top:6px;padding-top:6px;border-top:1px solid var(--accent-dim)}
+.section h3{font-size:11px;font-weight:800;color:var(--accent);letter-spacing:2px;margin-bottom:4px}
+.tick-display{font-size:22px;font-weight:800;color:var(--accent);text-align:center;padding:2px}
+.tick-display span{font-size:9px;color:var(--text-dim);font-weight:500}
+.sim-controls{display:flex;gap:4px}.sim-controls .btn{flex:1;padding:6px 4px;font-size:9px}
+.speed-row{display:flex;align-items:center;gap:4px}
+.speed-row input[type=range]{flex:1;accent-color:var(--accent)}
+.speed-row span{font-size:9px;color:var(--text-dim);min-width:32px;text-align:right}
+.status{font-size:9px;color:var(--text-dim);text-align:center;padding:4px;background:var(--bg);border-radius:5px;min-height:26px;display:flex;align-items:center;justify-content:center}
+.status.info{color:var(--accent)}.status.error{color:#f44}
+.progress{height:5px;background:var(--bg);border-radius:3px;overflow:hidden}
+.progress-fill{height:100%;background:var(--accent);border-radius:3px;transition:width .3s;width:0}
+
+/* CENTER: canvas */
+.canvas-area{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px;overflow:auto}
+canvas#heatmap{border:1px solid var(--border);cursor:crosshair;image-rendering:pixelated}
+
+/* RIGHT: panels */
+.right-panel{width:360px;min-width:360px;background:var(--panel);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;flex-shrink:0;overflow:hidden}
+.panel-header{padding:6px 10px;border-bottom:1px solid var(--border);font-size:10px;font-weight:700;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;display:flex;justify-content:space-between;flex-shrink:0}
+.panel-header .count{color:var(--accent);font-size:10px}
+
+/* Tick grid */
+.tickgrid-wrap{flex:1;overflow:auto;min-height:0;position:relative}
+.tickgrid-table{width:100%;border-collapse:collapse;font-size:10px}
+.tickgrid-table thead{position:sticky;top:0;z-index:2}
+.tickgrid-table thead th{background:var(--panel);border-bottom:2px solid var(--border);padding:3px 1px;text-align:center;font-weight:700;font-size:9px;white-space:nowrap}
+.tickgrid-table thead th.tick-col{width:35px;color:var(--text-dim);position:sticky;left:0;z-index:3;background:var(--panel)}
+.tickgrid-table thead th.mob-col{min-width:26px;width:26px}
+.tickgrid-table tbody td{padding:0;text-align:center;height:18px;border-bottom:1px solid #ffffff06}
+.tickgrid-table tbody td.tick-col{color:var(--text-dim);font-weight:600;font-size:9px;padding:0 3px;position:sticky;left:0;background:var(--panel);z-index:1;border-right:1px solid var(--border)}
+.tickgrid-table tbody tr.current-tick td{background:#ff6b2b0c}
+.tickgrid-table tbody tr.current-tick td.tick-col{color:var(--accent);background:#ff6b2b14}
+.hit-block{display:inline-block;width:16px;height:11px;border-radius:2px;vertical-align:middle;margin:0 1px}
+.hit-block.off-prayer{background:#f22!important;box-shadow:0 0 2px #f00}
+.mob-col-badge{display:inline-flex;align-items:center;justify-content:center;width:18px;height:13px;border-radius:2px;font-weight:800;font-size:8px}
+
+/* Event list */
+.event-wrap{height:140px;min-height:60px;max-height:250px;overflow-y:auto;padding:3px 5px;flex-shrink:0;border-top:1px solid var(--border)}
+.event-entry{display:flex;align-items:center;gap:4px;padding:1px 4px;border-radius:3px;font-size:8px;margin-bottom:1px}
+.event-entry:hover{background:#ffffff08}
+.event-tick{color:var(--text-dim);min-width:28px;font-weight:600}
+.event-badge{padding:1px 3px;border-radius:2px;font-weight:700;font-size:7px;color:#fff}
+.event-detail{color:var(--text-dim);font-size:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.resize-handle{height:4px;background:var(--border);cursor:ns-resize;flex-shrink:0}.resize-handle:hover{background:var(--accent-dim)}
+
+/* Detail panel */
+.detail{flex:1;overflow-y:auto;padding:10px}
+.detail h3{color:var(--accent);font-size:12px;font-weight:800;margin-bottom:6px;letter-spacing:1px}
+.detail-stat{display:flex;justify-content:space-between;font-size:10px;padding:3px 0;border-bottom:1px solid #ffffff08}
+.detail-stat .label{color:var(--text-dim)}.detail-stat .value{font-weight:700}
+.detail-stat .value.good{color:#4c4}.detail-stat .value.warn{color:#dc2}.detail-stat .value.bad{color:#f44}
+.prayer-seq{display:flex;gap:4px;justify-content:center;margin:6px 0}
+.prayer-slot{width:44px;height:34px;border-radius:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800;font-size:9px}
+.prayer-slot.mage{background:#4488ff33;border:2px solid #48f;color:#48f}
+.prayer-slot.range{background:#44cc4433;border:2px solid #4c4;color:#4c4}
+.prayer-slot.melee{background:#88888833;border:2px solid #888;color:#aaa}
+.prayer-slot .sn{font-size:6px;color:var(--text-dim)}
+.histogram{background:var(--bg);border-radius:5px;margin:6px 0;height:60px}
+
+/* Feed */
+.feed{flex:1;min-height:60px;max-height:200px;overflow-y:auto;font-size:8px;background:var(--bg);border-radius:5px;padding:3px}
+.feed-row{display:flex;align-items:center;gap:3px;padding:1px 3px;border-radius:3px;border-left:3px solid transparent}
+.feed-row:hover{background:#ffffff06}
+.feed-coord{color:var(--text-dim);min-width:36px;font-weight:600}
+.feed-dmg{font-weight:800;min-width:28px;text-align:right}
+.feed-bar{flex:1;height:3px;background:var(--border);border-radius:2px;overflow:hidden;min-width:20px}
+.feed-bar-inner{height:100%;border-radius:2px}
+.feed-pray{display:flex;gap:1px}.feed-pray span{font-size:6px;padding:1px 2px;border-radius:1px;font-weight:800}
+.feed-pray .m{background:#4488ff44;color:#48f}.feed-pray .r{background:#44cc4444;color:#4c4}.feed-pray .x{background:#88888844;color:#aaa}
+
+::-webkit-scrollbar{width:4px;height:4px}::-webkit-scrollbar-track{background:var(--bg)}::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+</style>
+</head>
+<body>
+<div id="app">
+<div class="header">
+  <h1>AUTOZUK</h1>
+  <span class="badge" id="badgeMsg">Rust + WASM</span>
+</div>
+<div class="layout">
+<!-- LEFT -->
+<div class="controls">
+  <div class="section" style="margin-top:0;padding-top:0;border-top:none">
+    <h3>WAVE INFO</h3>
+  </div>
+  <div class="cg"><label>Spawn Code</label><input type="text" id="spawnCode" placeholder="e.g. YooMXoRoB" maxlength="18" value="YooMXoRoB"></div>
+  <div class="cg"><label>Pillars</label>
+    <div class="pillar-toggles" id="pillarToggles">
+      <button class="pillar-btn active" data-p="S">South</button>
+      <button class="pillar-btn active" data-p="W">West</button>
+      <button class="pillar-btn active" data-p="N">North</button>
+    </div>
+  </div>
+  <div class="status" id="statusMsg">Click a tile → START AUTOZUK or STEP</div>
+
+  <!-- Phase 1: Manual Sim -->
+  <div class="section"><h3>MANUAL SIM</h3>
+    <div class="tick-display" id="tickDisplay"><span>TICK</span><br>—</div>
+    <div class="sim-controls">
+      <button class="btn btn-s" id="btnStep">STEP</button>
+      <button class="btn btn-p" id="btnPlay">▶ PLAY</button>
+    </div>
+    <div class="speed-row">
+      <span style="font-size:8px">Speed</span>
+      <input type="range" id="speedSlider" min="1" max="60" value="10">
+      <span id="speedLabel">10 t/s</span>
+    </div>
+  </div>
+
+  <!-- Phase 2: AUTOZUK -->
+  <div class="section"><h3>AUTOZUK SOLVER</h3>
+    <div class="cg"><label>Loadout</label>
+      <select id="loadoutSelect"><option value="blowpipe">Max Blowpipe</option><option value="magetank" selected>Mage Tank</option><option value="blood_barrage">Blood Barrage</option></select>
+    </div>
+    <div class="cg"><label>Max Sims/Tile</label><input type="number" id="maxSims" value="200" min="10" max="10000"></div>
+    <div class="cg"><label>Max Ticks/Sim</label><input type="number" id="maxTicks" value="400" min="50" max="1000"></div>
+    <button class="btn btn-p" style="width:100%;padding:10px;font-size:12px;letter-spacing:2px" id="btnRun">▶ START AUTOZUK</button>
+    <button class="btn btn-s" style="width:100%" id="btnReset">RESET</button>
+    <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
+  </div>
+</div>
+
+<!-- CENTER -->
+<div class="canvas-area"><canvas id="heatmap"></canvas></div>
+
+<!-- RIGHT -->
+<div class="right-panel">
+  <div id="tickGridPanel" style="flex:1;display:flex;flex-direction:column;min-height:0">
+    <div class="panel-header">Tick Grid<span class="count" id="tickGridCount">0 hits</span></div>
+    <div class="tickgrid-wrap" id="tickGridWrap">
+      <table class="tickgrid-table"><thead id="tickGridHead"><tr><th class="tick-col">T</th></tr></thead><tbody id="tickGridBody"></tbody></table>
+    </div>
+  </div>
+  <div id="detailPanel" class="detail" style="display:none"></div>
+  <div class="resize-handle" id="resizeHandle"></div>
+  <div class="event-wrap" id="eventWrap">
+    <div style="padding:8px;text-align:center;color:var(--text-dim);font-size:9px" id="eventPlaceholder">No events</div>
+    <div id="eventList"></div>
+  </div>
+</div>
+</div>
+</div>
+
+<script src="floor.js"></script>
+<script type="module">
+import init,{
+  parse_code,get_arena_dims,get_spawn_locations,get_pillar_locs,get_mob_defs_js,
+  check_tile_excluded_js,heatmap_color_js,heatmap_rgb_js,simulate_tile_batch,phase1_init,phase1_tick,phase1_reset
+}from'../pkg/autozuk.js?v=7';
+
+// ─── CONSTANTS ───
+const TILE_SIZE=18,ARENA={xMin:1,xMax:29,yMin:1,yMax:30};
+const canvas=document.getElementById('heatmap'),ctx=canvas.getContext('2d');
+
+// ─── STATE ───
+let wasmReady=false,running=false,pillars={S:true,W:true,N:true};
+let autozukResults={},excludedTiles=new Set(),selectedTile=null;
+let mobDefs=[],spawnLocs=[],pillarLocs=[];
+let workerPool=[],tilesRemaining=0,totalTiles=0,completedTiles=0;
+const WORKERS=navigator.hardwareConcurrency?Math.min(navigator.hardwareConcurrency,8):4;
+let pendingBatchList=[];
+
+// Phase 1 state
+let sim=null,playing=false,playInterval=null;
+let tickEvents=[],tickHits={},gridMobCols=[];
+let activePrayerSeq=null;
+let tickGridUserScrolled=false;
+
+// ─── AUDIO ───
+let audioCtx=null;
+function ensureAudio(){if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();return audioCtx}
+let _lastBlip=0;
+function playExclusionBlip(){const n=performance.now();if(n-_lastBlip<150)return;_lastBlip=n;try{const a=ensureAudio(),t=a.currentTime,o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.type='square';o.frequency.setValueAtTime(1800,t);o.frequency.exponentialRampToValueAtTime(800,t+.03);g.gain.setValueAtTime(.02,t);g.gain.exponentialRampToValueAtTime(.001,t+.04);o.start(t);o.stop(t+.04)}catch(e){}}
+function playScoreBlip(d){try{const a=ensureAudio(),t=a.currentTime,o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);const c=Math.max(0,Math.min(100,d));let f=880-c*4.4;if(Math.round(d)===0)f=880*1.25;o.type='sine';o.frequency.setValueAtTime(f,t);g.gain.setValueAtTime(.05,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.start(t);o.stop(t+.08)}catch(e){}}
+
+// ─── UTILS ───
+function isDark(h){const r=parseInt(h.slice(1,3),16),g=parseInt(h.slice(3,5),16),b=parseInt(h.slice(5,7),16);return(r*299+g*587+b*114)/1000<128}
+function setStatus(m,t){const e=document.getElementById('statusMsg');e.textContent=m;e.className='status'+(t?` ${t}`:'')}
+function setProgress(p){document.getElementById('progressFill').style.width=`${p}%`}
+
+// ─── CANVAS ───
+function resizeCanvas(){canvas.width=(ARENA.xMax-ARENA.xMin+1)*TILE_SIZE;canvas.height=(ARENA.yMax-ARENA.yMin+1)*TILE_SIZE}
+
+let _lastRender=0;
+function throttleRender(){const n=performance.now();if(n-_lastRender<80)return;_lastRender=n;renderHeatmap()}
+
+function renderHeatmap(){
+  const W=ARENA.xMax-ARENA.xMin+1,H=ARENA.yMax-ARENA.yMin+1;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  // Floor background
+  if(typeof FLOOR_RAW!=='undefined'){
+    for(let fy=0;fy<H&&fy<FLOOR_RAW.length;fy++){
+      for(let fx=0;fx<W&&fx<FLOOR_RAW[fy].length;fx++){
+        ctx.fillStyle=FLOOR_RAW[fy][fx];ctx.fillRect(fx*TILE_SIZE,fy*TILE_SIZE,TILE_SIZE,TILE_SIZE)
+      }
+    }
+  }else{ctx.fillStyle='#0d0d14';ctx.fillRect(0,0,canvas.width,canvas.height)}
+
+  // Tiles
+  for(let gx=ARENA.xMin;gx<=ARENA.xMax;gx++){for(let gy=ARENA.yMin;gy<=ARENA.yMax;gy++){
+    const px=(gx-ARENA.xMin)*TILE_SIZE,py=(gy-ARENA.yMin)*TILE_SIZE,key=`${gx},${gy}`;
+    if(excludedTiles.has(key)){ctx.fillStyle='#0a0a0f88';ctx.fillRect(px,py,TILE_SIZE,TILE_SIZE);ctx.strokeStyle='#f0022';ctx.lineWidth=.5;ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px+TILE_SIZE,py+TILE_SIZE);ctx.stroke();continue}
+    if(autozukResults[key]){const r=autozukResults[key];ctx.fillStyle=heatmap_color_js(r.avgDamage,1);ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);
+      if(r.markedDead){ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(10,TILE_SIZE*.6)}px "JetBrains Mono"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('☠',px+TILE_SIZE/2,py+TILE_SIZE/2)}
+      else if(TILE_SIZE>=16){ctx.fillStyle=r.avgDamage>60?'#888':r.avgDamage<20?'#000':'#fff';ctx.font=`bold ${Math.max(7,TILE_SIZE*.4)}px "JetBrains Mono"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(Math.round(r.avgDamage),px+TILE_SIZE/2,py+TILE_SIZE/2)}
+    }
+  }}
+
+  // Grid
+  ctx.strokeStyle='#ffffff06';ctx.lineWidth=.5;
+  for(let x=0;x<=W;x++){ctx.beginPath();ctx.moveTo(x*TILE_SIZE,0);ctx.lineTo(x*TILE_SIZE,H*TILE_SIZE);ctx.stroke()}
+  for(let y=0;y<=H;y++){ctx.beginPath();ctx.moveTo(0,y*TILE_SIZE);ctx.lineTo(W*TILE_SIZE,y*TILE_SIZE);ctx.stroke()}
+
+  // Pillars
+  for(const p of pillarLocs){if(!pillars[p.key])continue;const px=(p.x-ARENA.xMin)*TILE_SIZE,py=(p.y-(p.size-1)-ARENA.yMin)*TILE_SIZE;
+    ctx.fillStyle='#000';ctx.fillRect(px+1,py+1,p.size*TILE_SIZE-2,p.size*TILE_SIZE-2);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(9,TILE_SIZE-4)}px "JetBrains Mono"`;ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(p.key,(p.x+1-ARENA.xMin)*TILE_SIZE+TILE_SIZE/2,(p.y-1-ARENA.yMin)*TILE_SIZE+TILE_SIZE/2)}
+
+  // Spawn previews
+  if(Object.keys(autozukResults).length===0&&!sim){
+    const code=document.getElementById('spawnCode').value.trim().toUpperCase();
+    const preview=getSpawnPreview(code);
+    if(preview.length>0){for(const pm of preview){const s=pm.size,px=(pm.x-ARENA.xMin)*TILE_SIZE,py=(pm.y-(s-1)-ARENA.yMin)*TILE_SIZE;ctx.globalAlpha=.7;ctx.fillStyle=pm.color;ctx.fillRect(px+1,py+1,s*TILE_SIZE-2,s*TILE_SIZE-2);const cx=(pm.x+(s-1)/2-ARENA.xMin)*TILE_SIZE+TILE_SIZE/2,cy=(pm.y-(s-1)/2-ARENA.yMin)*TILE_SIZE+TILE_SIZE/2;ctx.fillStyle=isDark(pm.color)?'#fff':'#000';ctx.font=`bold ${Math.max(10,Math.min(TILE_SIZE*s*.4,20))}px "JetBrains Mono"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(pm.letter,cx,cy)}}
+    else{ctx.globalAlpha=.2;for(let i=0;i<spawnLocs.length;i++){const[sx,sy]=spawnLocs[i],px=(sx-ARENA.xMin)*TILE_SIZE,py=(sy-ARENA.yMin)*TILE_SIZE;ctx.fillStyle='#fff';ctx.fillRect(px,py,TILE_SIZE,TILE_SIZE);ctx.fillStyle='#000';ctx.font=`${Math.max(8,TILE_SIZE-4)}px "JetBrains Mono"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(i+1,px+TILE_SIZE/2,py+TILE_SIZE/2)}}
+    ctx.globalAlpha=1
+  }
+
+  // Phase 1: draw mobs + player
+  if(sim){
+    for(const mob of sim.mobs){if(mob.dead||mob.dying>0)continue;const s=mob.size,px=(mob.x-ARENA.xMin)*TILE_SIZE,py=(mob.y-(s-1)-ARENA.yMin)*TILE_SIZE;ctx.fillStyle=mob.color;ctx.fillRect(px+1,py+1,s*TILE_SIZE-2,s*TILE_SIZE-2);const cx=(mob.x+(s-1)/2-ARENA.xMin)*TILE_SIZE+TILE_SIZE/2,cy=(mob.y-(s-1)/2-ARENA.yMin)*TILE_SIZE+TILE_SIZE/2;ctx.fillStyle=isDark(mob.color)?'#fff':'#000';ctx.font=`bold ${Math.max(10,Math.min(TILE_SIZE*s*.4,16))}px "JetBrains Mono"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(mob.letter,cx,cy)}
+    const p=sim.player,px=(p.x-ARENA.xMin)*TILE_SIZE,py=(p.y-ARENA.yMin)*TILE_SIZE;ctx.fillStyle='#bb88ff';ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px "JetBrains Mono"`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('P',px+TILE_SIZE/2,py+TILE_SIZE/2)
+  }
+
+  // Selected tile
+  if(selectedTile){const px=(selectedTile.x-ARENA.xMin)*TILE_SIZE,py=(selectedTile.y-ARENA.yMin)*TILE_SIZE;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(px,py,TILE_SIZE,TILE_SIZE)}
+}
+
+function getSpawnPreview(code){if(!code)return[];const map={};for(const m of mobDefs)map[m.type]=m;const cm={M:'mager',R:'ranger',X:'meleer',B:'blob',Y:'bat',O:null};const r=[];const s=code.replace(/[1-9]/g,'');for(let i=0;i<Math.min(s.length,9);i++){const t=cm[s[i].toUpperCase()];if(!t)continue;const d=map[t];if(!d)continue;const[lx,ly]=spawnLocs[i]||[0,0];r.push({x:lx,y:ly,size:d.size,color:d.color,letter:d.letter})}return r}
+
+// ─── CANVAS CLICK ───
+canvas.addEventListener('click',e=>{
+  const rect=canvas.getBoundingClientRect();
+  const gx=Math.floor((e.clientX-rect.left)/TILE_SIZE)+ARENA.xMin,gy=Math.floor((e.clientY-rect.top)/TILE_SIZE)+ARENA.yMin;
+  if(gx<ARENA.xMin||gx>ARENA.xMax||gy<ARENA.yMin||gy>ARENA.yMax)return;
+  selectedTile={x:gx,y:gy};
+  if(autozukResults[`${gx},${gy}`]){showTileDetail(gx,gy)}
+  setStatus(`Tile (${gx},${gy}) selected`,'info');renderHeatmap()
+});
+
+let phase1Loadout='magetank';
+function initSim(){
+  const code=document.getElementById('spawnCode').value.trim();
+  if(!code){setStatus('Enter spawn code','error');return false}
+  if(!selectedTile){setStatus('Click a tile first','error');return false}
+  phase1Loadout=document.getElementById('loadoutSelect').value;
+  const r=phase1_init(code,selectedTile.x,selectedTile.y,pillars.S,pillars.W,pillars.N,phase1Loadout);
+  if(!r||!r.ok){setStatus(r?.error||'Init failed','error');return false}
+  sim={mobs:[],player:{x:selectedTile.x,y:selectedTile.y,hp:99,maxHp:99},tick:0};
+  tickEvents=[];tickHits={};gridMobCols=[];
+  document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>0';
+  document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
+  document.getElementById('tickGridBody').innerHTML='';
+  document.getElementById('tickGridCount').textContent='0 hits';
+  document.getElementById('eventList').innerHTML='';const pl=document.getElementById('eventPlaceholder');if(pl)pl.style.display='';
+  setStatus(`${r.mobCount} mobs spawned`,'info');renderHeatmap();return true}
+
+function stepTick(){
+  if(!sim){if(!initSim())return}
+  const pr=activePrayerSeq||['','','',''];
+  const r=phase1_tick(pr[0]||'',pr[1]||'',pr[2]||'',pr[3]||'');
+  if(!r)return;
+  sim.tick=r.tick;sim.player=r.player;sim.mobs=r.mobs;
+  // Process events
+  for(const e of r.events){tickEvents.push(e)}
+  for(const h of r.hits){if(!tickHits[h.tick])tickHits[h.tick]=[];tickHits[h.tick].push(h)}
+  gridMobCols=r.columns;updateTickGrid();updateEventList();
+  document.getElementById('tickDisplay').innerHTML=`<span>TICK</span><br>${r.tick}`;
+  if(r.allDead){stopPlay();setStatus(`All mobs dead at tick ${r.tick}!`,'info')}
+  renderHeatmap()}
+
+function togglePlay(){if(!sim){if(!initSim())return}if(playing)stopPlay();else{playing=true;const b=document.getElementById('btnPlay');b.textContent='⏸ PAUSE';b.classList.remove('btn-p');b.classList.add('btn-s');startPlay()}}
+function startPlay(){const s=parseInt(document.getElementById('speedSlider').value),iv=Math.max(16,Math.floor(1000/s));playInterval=setInterval(()=>{if(!sim){stopPlay();return}stepTick();if(sim.mobs&&sim.mobs.every(m=>m.dead||m.dying>0)){stopPlay();setStatus(`All mobs dead!`,'info')}},iv)}
+function stopPlay(){playing=false;if(playInterval)clearInterval(playInterval);playInterval=null;const b=document.getElementById('btnPlay');b.textContent='▶ PLAY';b.classList.add('btn-p');b.classList.remove('btn-s')}
+
+function updateTickGrid(){
+  const tbody=document.getElementById('tickGridBody'),currentTick=sim?sim.tick:0;
+  let hitCount=0;for(const t in tickHits)hitCount+=tickHits[t].length;
+  document.getElementById('tickGridCount').textContent=hitCount+' hits';
+  // Rebuild mob column headers with letters
+  if(gridMobCols.length>0&&document.getElementById('tickGridHead').rows[0].cells.length<=1){
+    let h='<tr><th class="tick-col">T</th>';
+    for(const col of gridMobCols){const tc=isDark(col.color)?'#fff':'#000';h+=`<th class="mob-col"><span class="mob-col-badge" style="background:${col.color};color:${tc}">${col.letter}</span></th>`}
+    h+='</tr>';document.getElementById('tickGridHead').innerHTML=h}
+  const existingRows=tbody.rows.length;
+  for(let t=existingRows;t<=currentTick;t++){
+    const tr=document.createElement('tr'),tdTick=document.createElement('td');tdTick.className='tick-col';
+    if(activePrayerSeq){const pray=activePrayerSeq[t%4];const clrs={mage:'#48f',range:'#4c4',melee:'#aaa'},ics={mage:'M',range:'R',melee:'X'};tdTick.innerHTML=`<span style="font-size:9px;font-weight:800;color:${clrs[pray]||'#888'}">${ics[pray]||'?'}</span> `}
+    tdTick.appendChild(document.createTextNode(t));tr.appendChild(tdTick);
+    for(const col of gridMobCols){const td=document.createElement('td');const hits=(tickHits[t]||[]).filter(h=>h.mobId===col.id);
+      for(const h of hits){const blocked=(activePrayerSeq&&((h.style==='magic'&&activePrayerSeq[t%4]==='mage')||(h.style==='range'&&activePrayerSeq[t%4]==='range')||(h.style==='melee'&&activePrayerSeq[t%4]==='melee')));const b=document.createElement('span');b.className='hit-block'+(h.isScan?'':blocked?'':' off-prayer');b.style.background=h.color||col.color;td.appendChild(b)}tr.appendChild(td)}
+    tbody.appendChild(tr)}
+  if(tbody.rows[currentTick])tbody.rows[currentTick].classList.add('current-tick');
+  if(!tickGridUserScrolled){const wrap=document.getElementById('tickGridWrap');wrap.scrollTop=wrap.scrollHeight}}
+
+function updateEventList(){
+  const el=document.getElementById('eventList'),events=tickEvents.filter(e=>e.isHit||e.isScan||e.isPlayerAttack);
+  if(events.length===0){el.innerHTML='';const pl=document.getElementById('eventPlaceholder');if(pl)pl.style.display='';return}
+  const pl=document.getElementById('eventPlaceholder');if(pl)pl.style.display='none';
+  let html='';for(const e of events.slice(-100)){const bc=e.type.replace('blobletMage','bloblet-m').replace('blobletRange','bloblet-r').replace('blobletMelee','bloblet-x').replace('player-atk','player');html+=`<div class="event-entry${e.isScan?' scan':''}"><span class="event-tick">T${e.tick}</span><span class="event-badge" style="background:var(--${bc==='mager'?'mager':bc==='ranger'?'ranger':bc==='meleer'?'meleer':bc==='blob'?'blob':bc==='bat'?'bat':bc==='player'?'player':'nibbler'})">${(mobDefs.find(m=>m.type===e.type)||{}).letter||'P'}</span><span class="event-detail">${e.detail}</span></div>`}
+  el.innerHTML=html;el.parentElement.scrollTop=el.parentElement.scrollHeight}
+
+// ─── PHASE 2: WORKERS ───
+function initWorkers(){workerPool=[];for(let i=0;i<WORKERS;i++){const w=new Worker('worker.js',{type:'module'});w.onmessage=handleWorkerMsg;workerPool.push({worker:w,busy:false,batchId:null})}}
+function handleWorkerMsg(e){const m=e.data;
+  if(m.type==='worker-ready')return;
+  if(m.type==='tile-result'){const r=m.result;if(r){const key=`${r.x},${r.y}`;autozukResults[key]=r;addFeedRow(r);playScoreBlip(r.avgDamage)}tilesRemaining--;completedTiles++;setProgress(10+Math.floor(completedTiles/totalTiles*90));setStatus(`Sim: ${completedTiles}/${totalTiles} tiles`,'info');throttleRender()}
+  if(m.type==='tile-error'){tilesRemaining--;completedTiles++;excludedTiles.add(`${m.tile.x},${m.tile.y}`);throttleRender()}
+  if(m.type==='batch-done'){for(const w of workerPool){if(w.batchId===m.batchId){w.busy=false;w.batchId=null;break}}dispatchWork()}
+}
+function dispatchWork(){if(tilesRemaining<=0&&workerPool.every(w=>!w.busy)&&running){finishRun();return}
+  for(const w of workerPool){if(w.busy)continue;const b=pendingBatchList.shift();if(!b)break;w.busy=true;w.batchId=b.id;w.worker.postMessage({type:'run-tiles',tiles:b.tiles,spawnCode:b.spawnCode,pillarS:b.pillars.S,pillarW:b.pillars.W,pillarN:b.pillars.N,loadoutKey:b.loadoutKey,maxSims:b.maxSims,maxTicks:b.maxTicks,batchId:b.id})}}
+
+function addFeedRow(r){const feed=document.getElementById('eventWrap');const color=heatmap_color_js(r.avgDamage,1);const barW=Math.min(100,r.avgDamage);const pL={mage:'M',range:'R',melee:'X'};const pH=(r.prayer||[]).map(p=>`<span class="${p==='mage'?'m':p==='range'?'r':'x'}">${pL[p]||'?'}</span>`).join('');const row=document.createElement('div');row.className='feed-row';row.style.borderLeftColor=color;row.innerHTML=`<span class="feed-coord">(${r.x},${r.y})</span><span class="feed-dmg" style="color:${color}">${Math.round(r.avgDamage)}${r.markedDead?' ☠':''}</span><div class="feed-bar"><div class="feed-bar-inner" style="width:${barW}%;background:${color}"></div></div><div class="feed-pray">${pH}</div>`;row.onclick=()=>{selectedTile={x:r.x,y:r.y};showTileDetail(r.x,r.y);renderHeatmap()};const pl=document.getElementById('eventPlaceholder');if(pl)pl.style.display='none';const el=document.getElementById('eventList');el.appendChild(row);el.parentElement.scrollTop=el.parentElement.scrollHeight}
+
+function showTileDetail(x,y){const key=`${x},${y}`,r=autozukResults[key];const tg=document.getElementById('tickGridPanel'),dp=document.getElementById('detailPanel');
+  if(!r||r.avgDamage===undefined){dp.style.display='none';tg.style.display='';return}
+  tg.style.display='none';dp.style.display='';
+  const ad=r.avgDamage??0,op=r.over50Pct??0,dpct=r.deathPct??0,ipct=r.invalidPct??0,at=r.avgTicks??0,ats=r.avgTime??'?',ts=r.totalSims??0;
+  const dc=ad<15?'good':ad<30?'warn':'bad',oc=op<10?'good':op<30?'warn':'bad',ddc=dpct>30?'bad':dpct>10?'warn':'good';
+  const pN={mage:'MAGE',range:'RANGE',melee:'MELEE'},sL=['START','T1','T2','T3'];
+  const pH=(r.prayer||['mage','mage','mage','mage']).map((p,i)=>`<div class="prayer-slot ${p}"><div class="sn">${sL[i]}</div>${pN[p]||'?'}</div>`).join('');
+  dp.innerHTML=`<h3>Tile (${x},${y})</h3>${r.markedDead&&dpct>0?`<div style="color:#f44;font-weight:800;font-size:11px;text-align:center;margin-bottom:6px">☠ DEATH TRAP — ${Math.round(dpct)}% death rate</div>`:''}<div class="prayer-seq">${pH}</div><div class="detail-stat"><span class="label">Avg Damage</span><span class="value ${dc}">${ad.toFixed(1)}</span></div><div class="detail-stat"><span class="label">Runs > 50 dmg</span><span class="value ${oc}">${op.toFixed(1)}%</span></div><div class="detail-stat"><span class="label">Avg Completion</span><span class="value">${Math.round(at)}t (${ats}s)</span></div><div class="detail-stat"><span class="label">Death Rate</span><span class="value ${ddc}">${dpct.toFixed(1)}%</span></div><div class="detail-stat"><span class="label">Invalid Runs</span><span class="value">${ipct.toFixed(1)}%</span></div><div class="detail-stat"><span class="label">Total Sims</span><span class="value">${ts}</span></div><div style="margin-top:6px;font-size:9px;font-weight:600;color:var(--text-dim);text-transform:uppercase;letter-spacing:1px">Damage Distribution</div><div class="histogram"><canvas id="histCanvas" width="320" height="60"></canvas></div><button class="btn btn-s" style="margin-top:8px;width:100%;font-size:9px" id="btnBack">← Back to Tick Grid</button>`;
+  document.getElementById('btnBack').onclick=()=>{dp.style.display='none';tg.style.display='';selectedTile=null;renderHeatmap()};
+  requestAnimationFrame(()=>{const hc=document.getElementById('histCanvas');if(!hc||!r.damages||!r.damages.length)return;const hctx=hc.getContext('2d');hc.width=hc.parentElement.clientWidth;hc.height=60;const buckets=new Array(20).fill(0),maxDmg=Math.max(...r.damages,100);for(const d of r.damages){const b=Math.min(Math.floor(d/maxDmg*20),19);buckets[b]++}const maxB=Math.max(...buckets,1),bw=hc.width/20;for(let i=0;i<20;i++){const h=buckets[i]/maxB*50,val=(i+.5)/20*maxDmg;hctx.fillStyle=histColor(val);hctx.fillRect(i*bw+1,60-h,bw-2,h)}const x50=50/maxDmg*hc.width;if(x50<hc.width){hctx.strokeStyle='#f00';hctx.lineWidth=1.5;hctx.setLineDash([3,2]);hctx.beginPath();hctx.moveTo(x50,0);hctx.lineTo(x50,60);hctx.stroke();hctx.setLineDash([])}})}
+function histColor(v){if(v<0)v=0;let r,g,b;if(v<=20){const t=v/20;r=25+t*65;g=175+t*45;b=35-t*10}else if(v<=26){const t=(v-20)/6;r=90+t*140;g=220;b=25-t*25}else if(v<=39){const t=(v-26)/13;r=230+t*25;g=220-t*25;b=0}else if(v<=50){const t=(v-39)/11;r=255;g=195-t*105;b=0}else if(v<=60){const t=(v-50)/10;r=255-t*35;g=90-t*90;b=0}else{const t=Math.min((v-60)/60,1);r=220-t*100;g=0;b=0}return`rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`}
+
+// ─── START AUTOZUK ───
+document.getElementById('btnRun').addEventListener('click',async()=>{
+  if(!wasmReady){setStatus('WASM not ready','error');return}
+  if(running)return;
+  const code=document.getElementById('spawnCode').value.trim();
+  if(!code){setStatus('Enter spawn code','error');return}
+  const p=parse_code(code);if(p.error){setStatus(p.error,'error');return}
+  running=true;autozukResults={};excludedTiles=new Set();selectedTile=null;completedTiles=0;activePrayerSeq=null;
+  document.getElementById('eventList').innerHTML='';const pl=document.getElementById('eventPlaceholder');if(pl)pl.style.display='';
+  document.getElementById('detailPanel').style.display='none';document.getElementById('tickGridPanel').style.display='';
+  document.getElementById('btnRun').disabled=true;document.getElementById('btnRun').textContent='RUNNING...';
+  setProgress(0);setStatus('Phase 1: Excluding tiles...','info');
+  const maxSims=parseInt(document.getElementById('maxSims').value)||200,maxTicks=parseInt(document.getElementById('maxTicks').value)||400;
+  const loadoutKey=document.getElementById('loadoutSelect').value;
+  const eligibleTiles=[];
+  for(let y=ARENA.yMin;y<=ARENA.yMax;y++)for(let x=ARENA.xMin;x<=ARENA.xMax;x++){
+    if(check_tile_excluded_js(x,y,code,pillars.S,pillars.W,pillars.N)){playExclusionBlip();excludedTiles.add(`${x},${y}`)}else eligibleTiles.push({x,y})}
+  setProgress(10);renderHeatmap();
+  setStatus(`Phase 2: ${eligibleTiles.length} tiles with ${WORKERS} workers`,'info');
+  totalTiles=eligibleTiles.length;completedTiles=0;tilesRemaining=eligibleTiles.length;
+  const batchSize=Math.max(1,Math.ceil(eligibleTiles.length/(WORKERS*2)));pendingBatchList=[];let bid=0;
+  for(let i=0;i<eligibleTiles.length;i+=batchSize)pendingBatchList.push({id:bid++,tiles:eligibleTiles.slice(i,i+batchSize),spawnCode:code,pillars:{...pillars},loadoutKey,maxSims,maxTicks});
+  dispatchWork()});
+function finishRun(){running=false;document.getElementById('btnRun').disabled=false;document.getElementById('btnRun').textContent='▶ START AUTOZUK';setProgress(100);
+  let bestKey=null,bestDmg=Infinity;for(const k in autozukResults){if(autozukResults[k].avgDamage<bestDmg){bestDmg=autozukResults[k].avgDamage;bestKey=k}}
+  if(bestKey){const[bx,by]=bestKey.split(',').map(Number);selectedTile={x:bx,y:by};activePrayerSeq=autozukResults[bestKey].prayer;showTileDetail(bx,by);setStatus(`Best: (${bx},${by}) — ${Math.round(bestDmg)} dmg`,'info')}else setStatus('No valid tiles','error');renderHeatmap()}
+
+// ─── RESET ───
+document.getElementById('btnReset').addEventListener('click',()=>{running=false;autozukResults={};excludedTiles=new Set();selectedTile=null;pendingBatchList=[];tilesRemaining=0;completedTiles=0;totalTiles=0;activePrayerSeq=null;sim=null;stopPlay();document.getElementById('eventList').innerHTML='';const pl=document.getElementById('eventPlaceholder');if(pl)pl.style.display='';document.getElementById('detailPanel').style.display='none';document.getElementById('tickGridPanel').style.display='';document.getElementById('btnRun').disabled=false;document.getElementById('btnRun').textContent='▶ START AUTOZUK';document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';setProgress(0);setStatus('Ready','info');renderHeatmap()});
+
+// ─── PILLARS ───
+document.querySelectorAll('#pillarToggles button').forEach(b=>b.addEventListener('click',()=>{pillars[b.dataset.p]=!pillars[b.dataset.p];b.classList.toggle('active');renderHeatmap()}));
+
+// ─── SPAWN CODE INPUT ───
+document.getElementById('spawnCode').addEventListener('input',()=>renderHeatmap());
+
+// ─── SPEED ───
+document.getElementById('speedSlider').addEventListener('input',function(){document.getElementById('speedLabel').textContent=`${this.value} t/s`});
+
+// ─── STEP/PLAY ───
+document.getElementById('btnStep').addEventListener('click',()=>{if(!sim){if(!initSim())return}stepTick()});
+document.getElementById('btnPlay').addEventListener('click',togglePlay);
+
+// ─── INIT ───
+async function initApp(){try{await init();wasmReady=true;const a=get_arena_dims();ARENA.xMin=a.xMin;ARENA.xMax=a.xMax;ARENA.yMin=a.yMin;ARENA.yMax=a.yMax;mobDefs=get_mob_defs_js();spawnLocs=get_spawn_locations();pillarLocs=get_pillar_locs();resizeCanvas();initWorkers();renderHeatmap();setStatus('Click tile → START AUTOZUK','info')}catch(e){setStatus(`WASM init: ${e.message}`,'error')}}
+initApp();
+</script>
+</body>
+</html>
